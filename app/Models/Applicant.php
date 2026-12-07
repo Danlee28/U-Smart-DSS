@@ -11,4 +11,9 @@ class Applicant extends Model
     public function user() { return $this->belongsTo(User::class); }
     public function documents() { return $this->hasMany(Requirement::class); }
     public function permits() { return $this->hasMany(ExamPermit::class); }
+    public function programPreferences() { return $this->hasMany(ApplicantProgramPreference::class)->orderBy('rank'); }
+    public function admissionEvaluations() { return $this->hasMany(AdmissionEvaluation::class)->latest('version'); }
+    public function latestAdmissionEvaluation() { return $this->hasOne(AdmissionEvaluation::class)->latestOfMany('version'); }
+    public function examVerifiedBy() { return $this->belongsTo(User::class, 'exam_verified_by'); }
+    public function academicGradesVerifiedBy() { return $this->belongsTo(User::class, 'academic_grades_verified_by'); }
 }

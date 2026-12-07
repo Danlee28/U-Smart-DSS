@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\{ActivityLog, Applicant, EnrollmentRecord, ExamPermit, PortalNotice, Requirement, User};
+use App\Models\{ActivityLog, Applicant, EnrollmentRecord, ExamPermit, PortalNotice, Program, Requirement, User};
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\{Auth, Hash, Log, Mail, Storage};
+use Illuminate\Support\Facades\{Auth, DB, Hash, Log, Mail, Storage};
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Support\Str;
 
@@ -112,7 +113,7 @@ class PortalController extends Controller
     public function dashboard() {
         $user=Auth::user();
         abort_unless(in_array($user->role,['student','admission','program_chair','admin'],true),403);
-        if ($user->role==='student') { $app=$user->applicant()->with(['documents','permits'])->first(); abort_unless($app,403); $programRecommendations=$this->programRecommendations($app); $requiredDocumentTypes=['PSA']; $latestDocuments=$app->documents->sortByDesc('id')->unique('type')->keyBy('type'); $latestPermit=$app->permits->sortByDesc('requested_at')->first(); $notices=PortalNotice::where('user_id',$user->id)->latest()->take(20)->get(); $unreadNoticeCount=PortalNotice::where('user_id',$user->id)->whereNull('read_at')->count(); $studentUpdatesView=$app->permits->isNotEmpty() && !request()->filled('step'); return view('portal',compact('user','app','programRecommendations','requiredDocumentTypes','latestDocuments','latestPermit','notices','unreadNoticeCount','studentUpdatesView')); }
+        if ($user->role==='student') { $app=$user->applicant()->with(['documents','permits','programPreferences'])->first(); abort_unless($app,403); $programRecommendations=$this->programRecommendations($app); $requiredDocumentTypes=['PSA']; $latestDocuments=$app->documents->sortByDesc('id')->unique('type')->keyBy('type'); $latestPermit=$app->permits->sortByDesc('requested_at')->first(); $notices=PortalNotice::where('user_id',$user->id)->latest()->take(20)->get(); $unreadNoticeCount=PortalNotice::where('user_id',$user->id)->whereNull('read_at')->count(); $studentUpdatesView=$app->permits->isNotEmpty() && !request()->filled('step'); $addressRegions=json_decode(file_get_contents(public_path('data/psgc/regions.json')),true) ?: []; $programOptions=Program::where('active',true)->orderBy('name')->pluck('name')->all() ?: $this->programCatalog(); return view('portal',compact('user','app','programRecommendations','requiredDocumentTypes','latestDocuments','latestPermit','notices','unreadNoticeCount','studentUpdatesView','addressRegions','programOptions')); }
         if ($user->role==='program_chair') {
             $programChairAssignments=[
                 'agriculture@gmail.com'=>'Bachelor of Science in Agriculture',
@@ -389,7 +390,9 @@ class PortalController extends Controller
             'assessment_photo'=>'required|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
         $data['status']='Enrolled';
-        $data['assessment_photo']=$request->file('assessment_photo')->store('private/enrollment-assessment-photos');
+        $assessmentPath=$request->file('assessment_photo')->store('private/enrollment-assessment-photos','local');
+        if (!$assessmentPath) return back()->withErrors(['assessment_photo'=>'The assessment form photo could not be stored. Please try again.'])->withInput();
+        $data['assessment_photo']=$assessmentPath;
         EnrollmentRecord::create($data);
         $this->log('Enrolled student recorded',$data['student_name'].' — '.$data['program']);
         return redirect('/dashboard?view=enrolled-students')->with('success','Enrolled student saved. The record is now available in the enrolled students list and Admin dashboard.');
@@ -550,10 +553,51 @@ class PortalController extends Controller
         ]);
     }
     public function saveForm(Request $r) {
-        $this->role('student'); $app=Auth::user()->applicant;
-        $catalog=implode(',',array_map(fn($v)=>'"'.$v.'"',$this->programCatalog()));
-        $photoRule = (int) $r->input('wizard_next', 1) === 3 && !$app->profile_photo ? 'required|image|max:2048' : 'nullable|image|max:2048';
-        $data=$r->validate(['phone'=>'nullable|string|max:30','address'=>'nullable|string|max:2000','address_region'=>'required|string|max:100','address_province'=>'nullable|string|max:150','address_city_municipality'=>'required|string|max:150','address_barangay'=>'required|string|max:150','address_purok'=>'nullable|string|max:150','address_purok_other'=>'nullable|string|max:150','address_postal_code'=>'nullable|string|max:20','address_country'=>'required|string|max:100','birth_date'=>'required|date','gender'=>'required|in:Female,Male,Prefer not to say,Other','program'=>'nullable|in:'.$catalog,'program_second_choice'=>'nullable|in:'.$catalog,'program_third_choice'=>'nullable|in:'.$catalog,'family_background'=>'required|string|max:5000','education_history'=>'required|string|max:5000','education_history_detail'=>'nullable|string|max:5000','f2_data'=>'nullable|array','f2_data.*'=>'nullable|string|max:2000','profile_photo'=>$photoRule]);
+        $this->role('student');
+        $app=Auth::user()->applicant;
+        abort_unless($app,403);
+
+        // Accept the normalized program IDs used by API clients as well as the
+        // name-based fields rendered by the current student form.
+        $choiceKeys=['program_choice_1','program_choice_2','program_choice_3'];
+        if ($r->hasAny($choiceKeys)) {
+            $choices=$r->validate([
+                'program_choice_1'=>'required|integer|exists:programs,id',
+                'program_choice_2'=>'nullable|integer|distinct|exists:programs,id',
+                'program_choice_3'=>'nullable|integer|distinct|exists:programs,id',
+            ]);
+            $ids=array_values(array_filter(array_map(fn($key)=>$choices[$key]??null,$choiceKeys)));
+            $programs=Program::where('active',true)->whereIn('id',$ids)->get()->keyBy('id');
+            if ($programs->count()!==count($ids)) return back()->withErrors(['program_choice_1'=>'Choose active programs from the available list.'])->withInput();
+            $names=array_map(fn($id)=>$programs[$id]->name,$ids);
+            DB::transaction(function() use ($app,$ids,$names) {
+                $app->update(['program'=>$names[0]??null,'program_second_choice'=>$names[1]??null,'program_third_choice'=>$names[2]??null]);
+                $app->programPreferences()->delete();
+                foreach($ids as $rank=>$programId) $app->programPreferences()->create(['program_id'=>$programId,'rank'=>$rank+1]);
+            });
+            return redirect('/dashboard?step=2')->with('success','Program preferences saved.');
+        }
+
+        $programChoices=Program::where('active',true)->pluck('name')->all();
+        $catalog=array_values(array_unique(array_merge($this->programCatalog(),$programChoices)));
+        // A profile photo is optional; when supplied it must still pass the
+        // same image type, size, and square-dimension checks below.
+        $photoRule='nullable|image|mimes:jpg,jpeg,png,webp|max:2048';
+        $data=$r->validate([
+            'wizard_next'=>'sometimes|integer|in:3,4',
+            'phone'=>'nullable|string|max:30','address'=>'nullable|string|max:2000',
+            'address_region'=>'required|string|max:100','address_province'=>'nullable|string|max:150',
+            'address_city_municipality'=>'required|string|max:150','address_barangay'=>'required|string|max:150',
+            'address_purok'=>'nullable|string|max:150','address_purok_other'=>'nullable|string|max:150',
+            'address_postal_code'=>'nullable|string|max:20','address_country'=>'required|string|max:100',
+            'birth_date'=>'required|date|before_or_equal:today','gender'=>'required|in:Female,Male,Prefer not to say,Other',
+            'program'=>['nullable','string',Rule::in($catalog)],
+            'program_second_choice'=>['nullable','string',Rule::in($catalog)],
+            'program_third_choice'=>['nullable','string',Rule::in($catalog)],
+            'family_background'=>'required|string|max:5000','education_history'=>'required|string|max:5000',
+            'education_history_detail'=>'nullable|string|max:5000','f2_data'=>'nullable|array',
+            'f2_data.*'=>'nullable|string|max:2000','profile_photo'=>$photoRule,
+        ]);
         if (filled($data['phone'] ?? null)) {
             $phoneDigits = preg_replace('/\D+/', '', $data['phone']);
             if (str_starts_with($phoneDigits, '63')) $phoneDigits = substr($phoneDigits, 2);
@@ -580,10 +624,29 @@ class PortalController extends Controller
                 if(count($parentEntries)!==1) return back()->withErrors(['f2_data.father_name'=>'For a single-parent household, enter the full name of either the father or the mother.'])->withInput();
             }
         }
-        if ($r->hasFile('profile_photo')) { $image=getimagesize($r->file('profile_photo')->getRealPath()); if(!$image || $image[0]!==$image[1]) return back()->withErrors(['profile_photo'=>'Upload a square 2ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¾ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¾ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â2 photo (1:1 image).'])->withInput(); }
-        if ($r->hasFile('profile_photo')) { if ($app->profile_photo) Storage::disk('local')->delete($app->profile_photo); $data['profile_photo']=$r->file('profile_photo')->store('private/profile-photos'); }
+        if ($r->hasFile('profile_photo')) {
+            $image=@getimagesize($r->file('profile_photo')->getRealPath());
+            if (!$image || $image[0]!==$image[1]) return back()->withErrors(['profile_photo'=>'Upload a square 2x2 photo.'])->withInput();
+        }
+        $previousPhoto=$app->profile_photo;
+        if ($r->hasFile('profile_photo')) {
+            $storedPhoto=$r->file('profile_photo')->store('private/profile-photos','local');
+            if (!$storedPhoto) return back()->withErrors(['profile_photo'=>'The photo could not be stored. Please try again.'])->withInput();
+            $data['profile_photo']=$storedPhoto;
+        }
         if ($r->has('f2_data')) $data['f2_submitted_at']=now();
-        $app->update($data); $this->log($r->has('f2_data')?'F2 Personal Data Form submitted':'Admission form updated', 'Applicant #'.$app->id);
+        $preferences=array_values(array_filter([$data['program']??$app->program,$data['program_second_choice']??$app->program_second_choice,$data['program_third_choice']??$app->program_third_choice]));
+        if(count($preferences)!==count(array_unique($preferences))) return back()->withErrors(['program_second_choice'=>'Each program preference must be different.'])->withInput();
+        DB::transaction(function() use ($app,$data,$preferences) {
+            $app->update($data);
+            $matchingPrograms=Program::where('active',true)->whereIn('name',$preferences)->get()->keyBy('name');
+            if (!$preferences || $matchingPrograms->count()===count($preferences)) {
+                $app->programPreferences()->delete();
+                foreach($preferences as $rank=>$name) $app->programPreferences()->create(['program_id'=>$matchingPrograms[$name]->id,'rank'=>$rank+1]);
+            }
+        });
+        if ($previousPhoto && isset($data['profile_photo'])) Storage::disk('local')->delete($previousPhoto);
+        $this->log($r->has('f2_data')?'F2 Personal Data Form submitted':'Admission form updated', 'Applicant #'.$app->id);
         $next=(int)$r->input('wizard_next',1); if(!in_array($next,[1,2,3,4,5],true)) $next=1;
         return redirect('/dashboard?step='.$next)->with('success','Form saved.');
     }
@@ -592,7 +655,8 @@ class PortalController extends Controller
         $app=Auth::user()->applicant; abort_unless($app,403);
         $existing=$app->documents()->where('type',$data['type'])->orderByDesc('created_at')->orderByDesc('id')->first();
         if($existing && $existing->status!=='Rejected') return back()->withErrors(['document'=>$existing->status==='Verified'?'This requirement has already been verified.':'This requirement is waiting for Admission to review it.'])->withInput();
-        $file=$data['document']; $oldPath=$existing?->path; $path=$file->store('private/requirements');
+        $file=$data['document']; $oldPath=$existing?->path; $path=$file->store('private/requirements','local');
+        if (!$path) return back()->withErrors(['document'=>'The document could not be stored. Please try again.'])->withInput();
         if($existing) $existing->update(['path'=>$path,'original_name'=>$file->getClientOriginalName(),'size'=>$file->getSize(),'status'=>'Pending','review_reason'=>null,'reviewed_by'=>null,'reviewed_at'=>null]);
         else Requirement::create(['applicant_id'=>$app->id,'type'=>$data['type'],'path'=>$path,'original_name'=>$file->getClientOriginalName(),'size'=>$file->getSize()]);
         if($oldPath) Storage::disk('local')->delete($oldPath);
@@ -651,7 +715,8 @@ class PortalController extends Controller
         $app=Auth::user()->applicant;
         abort_unless($app && $app->enrollment_status==='Enrolled',403,'Only enrolled students can upload an assessment form.');
         $r->validate(['assessment_photo'=>'required|image|mimes:jpg,jpeg,png,webp|max:5120']);
-        $path=$r->file('assessment_photo')->store('private/enrollment-assessment-photos');
+        $path=$r->file('assessment_photo')->store('private/enrollment-assessment-photos','local');
+        if (!$path) return back()->withErrors(['assessment_photo'=>'The assessment form photo could not be stored. Please try again.'])->withInput();
         if($app->enrollment_assessment_photo) Storage::disk('local')->delete($app->enrollment_assessment_photo);
         $app->update(['enrollment_assessment_photo'=>$path]);
         $this->log('Enrollment assessment photo uploaded','Applicant #'.$app->id);
@@ -662,7 +727,8 @@ class PortalController extends Controller
         $this->role('admission','admin');
         abort_unless(in_array($applicant->status,['Qualified','Admitted'],true),403,'Only students approved for admission can have an assessment form uploaded.');
         $r->validate(['assessment_photo'=>'required|image|mimes:jpg,jpeg,png,webp|max:5120']);
-        $path=$r->file('assessment_photo')->store('private/enrollment-assessment-photos');
+        $path=$r->file('assessment_photo')->store('private/enrollment-assessment-photos','local');
+        if (!$path) return back()->withErrors(['assessment_photo'=>'The assessment form photo could not be stored. Please try again.'])->withInput();
         if($applicant->enrollment_assessment_photo) Storage::disk('local')->delete($applicant->enrollment_assessment_photo);
         $applicant->update(['enrollment_assessment_photo'=>$path]);
         $this->log('Assessment form photo uploaded by Admission','Applicant #'.$applicant->id);

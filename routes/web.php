@@ -20,7 +20,7 @@ Route::middleware(['auth'])->group(function(){
     Route::post('/requirements/{requirement}/review',[PortalController::class,'reviewDocument']);
     Route::get('/requirements/{requirement}/download',[PortalController::class,'downloadDocument']);
     Route::get('/requirements/{requirement}/preview',[PortalController::class,'previewRequirement']);
-    Route::get('/applicants/{applicant}/profile-photo',[PortalController::class,'profilePhoto']);
+    Route::get('/applicants/{applicant}/profile-photo',[PortalController::class,'profilePhoto'])->name('applicants.profile-photo');
     Route::get('/applicants/{applicant}/assessment-photo',[PortalController::class,'assessmentPhoto'])->name('applicants.assessment-photo');
     Route::post('/enrollment/assessment-photo',[PortalController::class,'uploadAssessmentPhoto'])->name('enrollment.assessment-photo');
     Route::post('/applicants/{applicant}/assessment-photo',[PortalController::class,'uploadAssessmentPhotoForApplicant'])->name('applicants.assessment-photo.upload');
