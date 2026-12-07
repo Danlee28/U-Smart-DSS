@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380601006",
+    "name": "Barangay 6",
+    "code": "133901006",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 771,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380601000"
+  }
+]

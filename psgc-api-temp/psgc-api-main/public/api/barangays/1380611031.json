@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380611031",
+    "name": "Barangay 817",
+    "code": "133911031",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 1716,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380611000"
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380602009",
+    "name": "Barangay 295",
+    "code": "133902009",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 1531,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380602000"
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380601250",
+    "name": "Barangay 249",
+    "code": "133901250",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 1610,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380601000"
+  }
+]

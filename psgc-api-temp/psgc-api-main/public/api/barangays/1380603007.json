@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380603007",
+    "name": "Barangay 387",
+    "code": "133903007",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 2654,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380603000"
+  }
+]

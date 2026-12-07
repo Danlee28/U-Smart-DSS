@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380606028",
+    "name": "Barangay 422",
+    "code": "133906028",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 2304,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380606000"
+  }
+]

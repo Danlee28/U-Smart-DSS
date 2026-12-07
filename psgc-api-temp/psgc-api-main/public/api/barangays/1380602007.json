@@ -1,0 +1,15 @@
+[
+  {
+    "psgc10DigitCode": "1380602007",
+    "name": "Barangay 293",
+    "code": "133902007",
+    "geographicLevel": "Brgy",
+    "urbanRural": "Urban",
+    "population2020": 3565,
+    "regionCode": "1300000000",
+    "provinceCode": "1380600000",
+    "cityMunicipalityCode": "1380600000",
+    "isPoblacion": false,
+    "subMunicipalityCode": "1380602000"
+  }
+]
