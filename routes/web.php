@@ -13,7 +13,6 @@ Route::middleware('auth')->group(function(){
 });
 Route::middleware(['auth'])->group(function(){
     Route::get('/dashboard',[PortalController::class,'dashboard'])->name('dashboard');
-    Route::get('/csrf-token',fn()=>response()->json(['token'=>csrf_token()]));
     Route::post('/notifications/{portalNotice}/read',[PortalController::class,'markNoticeRead'])->name('notifications.read');
     Route::get('/dashboard/admin-activity',[PortalController::class,'adminActivity']);
     Route::post('/admission-form',[PortalController::class,'saveForm']);
