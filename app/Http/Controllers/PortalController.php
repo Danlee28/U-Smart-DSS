@@ -84,9 +84,22 @@ class PortalController extends Controller
     }
     public function register(Request $r) {
         $data=$r->validate(['name'=>'required|string|max:150','email'=>'required|email|max:190|unique:users','password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
-        $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
-        Applicant::create(['user_id'=>$user->id]);
-        Auth::login($user); $r->session()->regenerate(); $this->log('Student account created');
+        $user=DB::transaction(function () use ($data) {
+            $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
+            Applicant::create(['user_id'=>$user->id]);
+            return $user;
+        });
+        Auth::login($user); $r->session()->regenerate();
+        try {
+            $this->log('Student account created');
+        } catch (\Throwable $exception) {
+            // An audit-log failure must not turn a successfully created account
+            // into an apparent registration failure.
+            Log::warning('Unable to write student registration activity log.', [
+                'student_id' => $user->id,
+                'exception' => $exception->getMessage(),
+            ]);
+        }
         try {
             Mail::raw("Hi {$user->name},\n\nYour U-Smart DSS student account has been created successfully. You can now continue filling out your application step by step by logging in with this email address.\n\nIf you did not create this account, please contact the university.", function ($message) use ($user) {
                 $message->to($user->email)->subject('Your U-Smart DSS account was created');
