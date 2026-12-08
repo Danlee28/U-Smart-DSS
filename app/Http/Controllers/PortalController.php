@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\{ActivityLog, Applicant, EnrollmentRecord, ExamPermit, PortalNotice, Program, Requirement, User};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB, Hash, Log, Mail, Storage};
+use Illuminate\Database\QueryException;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Support\Str;
@@ -83,12 +84,25 @@ class PortalController extends Controller
         return redirect($hasPermit?'/dashboard?view=updates':'/dashboard');
     }
     public function register(Request $r) {
-        $data=$r->validate(['name'=>'required|string|max:150','email'=>'required|email|max:190|unique:users','password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
-        $user=DB::transaction(function () use ($data) {
-            $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
-            Applicant::create(['user_id'=>$user->id]);
-            return $user;
-        });
+        $data=$r->validateWithBag('registration', ['name'=>'required|string|max:150','email'=>'required|email|max:190|unique:users,email','password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
+        try {
+            $user=DB::transaction(function () use ($data) {
+                $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
+                Applicant::create(['user_id'=>$user->id]);
+                return $user;
+            });
+        } catch (QueryException $exception) {
+            Log::error('Student registration database operation failed.', [
+                'connection' => DB::getDefaultConnection(),
+                'exception' => get_class($exception),
+                'sql_state' => $exception->errorInfo[0] ?? null,
+                'driver_code' => $exception->errorInfo[1] ?? null,
+            ]);
+
+            return back()->withErrors([
+                'email' => 'We could not create your account right now. Please check your details and try again. If this continues, contact the university.',
+            ], 'registration')->withInput($r->only('name', 'email'));
+        }
         Auth::login($user); $r->session()->regenerate();
         try {
             $this->log('Student account created');
