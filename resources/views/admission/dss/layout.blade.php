@@ -21,7 +21,7 @@
     </style>
 </head>
 <body>
-<header><strong style="display:flex;align-items:center;gap:9px"><img src="https://qsu.edu.ph/info/wp-content/uploads/2024/12/boot_logo.png" alt="" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:50%;padding:2px">QSU Admission Management</strong><nav><a href="/dashboard">Dashboard</a><a href="/admission/dss">Applicant evaluations</a><a href="/admission/dss/programs">Program standards</a><a href="{{ route('admission.dss.external-data.index') }}">External data sources</a></nav></header>
+<header><strong style="display:flex;align-items:center;gap:9px"><img src="https://qsu.edu.ph/info/wp-content/uploads/2024/12/boot_logo.png" alt="" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:50%;padding:2px">QSU Admission Management</strong><nav><a href="/dashboard">Dashboard</a><a href="/admission/dss">Applicant evaluations</a><a href="/admission/dss/programs">Program standards</a></nav></header>
 <main>
     @if(session('success'))<div class="success" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="error-summary" role="alert"><strong>Please correct the following:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif

@@ -3,12 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\{ActivityLog, Applicant, EnrollmentRecord, ExamPermit, PortalNotice, Program, Requirement, User};
-use App\Mail\StudentAccountCreated;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB, Hash, Log, Mail, Storage};
-use Illuminate\Database\QueryException;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Support\Str;
 
@@ -68,22 +65,9 @@ class PortalController extends Controller
                 'context' => $context,
                 'record_id' => $recordId,
                 'student_id' => $student->id,
-                'exception' => get_class($exception),
-                'error_code' => $exception->getCode(),
+                'exception' => $exception->getMessage(),
             ]);
         }
-    }
-    private function mailerCannotDeliverExternally(array $mailer): bool {
-        $nonDeliveryTransports = ['log', 'array', 'null'];
-        $transport = $mailer['transport'] ?? null;
-        if ($transport === null || in_array($transport, $nonDeliveryTransports, true)) return true;
-        if ($transport === 'failover') {
-            foreach (($mailer['mailers'] ?? []) as $fallbackMailer) {
-                $fallbackTransport = config('mail.mailers.'.$fallbackMailer.'.transport');
-                if (in_array($fallbackTransport, $nonDeliveryTransports, true)) return true;
-            }
-        }
-        return false;
     }
     private function applicantReviewRedirect(Applicant $applicant, int $step) { return redirect('/dashboard?view=applicants&applicant='.$applicant->id.'&review_step='.$step); }
     private function role(...$roles): void { abort_unless(in_array(Auth::user()->role, $roles, true), 403); }
@@ -99,88 +83,34 @@ class PortalController extends Controller
         return redirect($hasPermit?'/dashboard?view=updates':'/dashboard');
     }
     public function register(Request $r) {
-        $connectionName = DB::getDefaultConnection();
+        $data=$r->validate(['name'=>'required|string|max:150','email'=>'required|email|max:190|unique:users','password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
+        $user=DB::transaction(function () use ($data) {
+            $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
+            Applicant::create(['user_id'=>$user->id]);
+            return $user;
+        });
+        Auth::login($user); $r->session()->regenerate(); $this->log('Student account created');
         try {
-            $connection = DB::connection($connectionName);
-            $runtimeTarget = $connection->getDriverName() === 'mysql'
-                ? (array) $connection->selectOne('SELECT DATABASE() AS database_name, @@hostname AS server_hostname')
-                : ['database_name' => $connection->getDatabaseName(), 'server_hostname' => null];
-            Log::info('Registration request database target.', [
-                'connection' => $connectionName,
-                'driver' => $connection->getDriverName(),
-                'database' => $runtimeTarget['database_name'] ?? null,
-                'server' => $runtimeTarget['server_hostname'] ?? null,
-            ]);
-
-            $data=$r->validateWithBag('registration', ['name'=>'required|string|max:150','email'=>['required','email','max:190',Rule::unique($connectionName.'.users','email')],'password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
-            [$user, $applicant] = $connection->transaction(function () use ($data, $connectionName) {
-                $user = (new User())->setConnection($connectionName);
-                $user->fill(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
-                $user->save();
-
-                $applicant = (new Applicant())->setConnection($connectionName);
-                $applicant->user()->associate($user);
-                $applicant->save();
-
-                return [$user, $applicant];
+            Mail::raw("Hi {$user->name},\n\nYour U-Smart DSS student account has been created successfully. You can now continue filling out your application step by step by logging in with this email address.\n\nIf you did not create this account, please contact the university.", function ($message) use ($user) {
+                $message->to($user->email)->subject('Your U-Smart DSS account was created');
             });
-            Log::info('Student registration records persisted.', [
-                'connection' => $connectionName,
-                'driver' => $connection->getDriverName(),
-                'database' => $runtimeTarget['database_name'] ?? null,
-                'server' => $runtimeTarget['server_hostname'] ?? null,
-                'user_id' => $user->id,
-                'applicant_id' => $applicant->id,
-            ]);
-        } catch (QueryException $exception) {
-            Log::error('Student registration database operation failed.', [
-                'connection' => $connectionName,
-                'driver' => config('database.connections.'.$connectionName.'.driver'),
-                'host' => config('database.connections.'.$connectionName.'.host'),
-                'database' => config('database.connections.'.$connectionName.'.database'),
-                'exception' => get_class($exception),
-                'sql_state' => $exception->errorInfo[0] ?? null,
-                'driver_code' => $exception->errorInfo[1] ?? null,
-            ]);
-
-            return back()->withErrors([
-                'email' => 'We could not create your account right now. Please check your details and try again. If this continues, contact the university.',
-            ], 'registration')->withInput($r->only('name', 'email'));
-        }
-        Auth::login($user); $r->session()->regenerate();
-        try {
-            $this->log('Student account created');
         } catch (\Throwable $exception) {
-            // An audit-log failure must not turn a successfully created account
-            // into an apparent registration failure.
-            Log::warning('Unable to write student registration activity log.', [
+            Log::warning('Unable to send student account creation email.', [
                 'student_id' => $user->id,
-                'exception' => get_class($exception),
-                'error_code' => $exception->getCode(),
+                'exception' => $exception->getMessage(),
             ]);
         }
-        $mailerName = (string) config('mail.default');
-        $mailer = (array) config('mail.mailers.'.$mailerName, []);
-        if ($this->mailerCannotDeliverExternally($mailer)) {
-            Log::warning('Registration notification was not sent because the configured mail transport does not deliver externally.', [
-                'user_id' => $user->id,
-                'mailer' => $mailerName,
-                'transport' => $mailer['transport'] ?? null,
-            ]);
-            return redirect('/dashboard?step=1')->with('success', 'Your account was created, but the notification email could not be sent. Please contact the university.');
+        $registrationNotificationAddress = config('mail.registration_notification_address');
+        if ($registrationNotificationAddress) {
+            try {
+                Mail::raw("A new student account was created.\n\nName: {$user->name}\nEmail: {$user->email}\nCreated: {$user->created_at}", function ($message) use ($registrationNotificationAddress) {
+                    $message->to($registrationNotificationAddress)->subject('New student account registration');
+                });
+            } catch (\Throwable $exception) {
+                Log::warning('Unable to send student registration notification email.', ['exception' => $exception->getMessage()]);
+            }
         }
-        try {
-            Mail::to($user->email)->send(new StudentAccountCreated($user->name));
-            return redirect('/dashboard?step=1')->with('success', 'Your account was created and the notification email was sent to the configured mail provider.');
-        } catch (\Throwable $exception) {
-            Log::warning('Registration notification email could not be sent.', [
-                'user_id' => $user->id,
-                'exception' => get_class($exception),
-                'error_code' => $exception->getCode(),
-            ]);
-
-            return redirect('/dashboard?step=1')->with('success', 'Your account was created, but the notification email could not be sent. Please contact the university.');
-        }
+        return redirect('/dashboard?step=1')->with('success', 'Your account was created. You can now continue filling out your application step by step.');
     }
     public function logout(Request $r) { $this->log('Logout'); Auth::logout(); $r->session()->invalidate(); $r->session()->regenerateToken(); return redirect()->route('home')->with('success','You have logged out.'); }
     public function dashboard() {
@@ -711,16 +641,12 @@ class PortalController extends Controller
         $preferences=array_values(array_filter([$data['program']??$app->program,$data['program_second_choice']??$app->program_second_choice,$data['program_third_choice']??$app->program_third_choice]));
         if(count($preferences)!==count(array_unique($preferences))) return back()->withErrors(['program_second_choice'=>'Each program preference must be different.'])->withInput();
         DB::transaction(function() use ($app,$data,$preferences) {
-            $matchingPrograms=Program::where('active',true)->whereIn('name',$preferences)->get()->keyBy('name');
-            if ($preferences && $matchingPrograms->count()!==count($preferences)) {
-                throw ValidationException::withMessages([
-                    'program' => 'One or more selected programs are not configured as active programs. Please choose from the current program list or contact Admission staff.',
-                ]);
-            }
-
             $app->update($data);
-            $app->programPreferences()->delete();
-            foreach($preferences as $rank=>$name) $app->programPreferences()->create(['program_id'=>$matchingPrograms[$name]->id,'rank'=>$rank+1]);
+            $matchingPrograms=Program::where('active',true)->whereIn('name',$preferences)->get()->keyBy('name');
+            if (!$preferences || $matchingPrograms->count()===count($preferences)) {
+                $app->programPreferences()->delete();
+                foreach($preferences as $rank=>$name) $app->programPreferences()->create(['program_id'=>$matchingPrograms[$name]->id,'rank'=>$rank+1]);
+            }
         });
         if ($previousPhoto && isset($data['profile_photo'])) Storage::disk('local')->delete($previousPhoto);
         $this->log($r->has('f2_data')?'F2 Personal Data Form submitted':'Admission form updated', 'Applicant #'.$app->id);
@@ -962,8 +888,7 @@ class PortalController extends Controller
                     Log::warning('Admission decision email could not be sent.',[
                         'applicant_id'=>$applicant->id,
                         'student_id'=>$student->id,
-                        'exception'=>get_class($exception),
-                        'error_code'=>$exception->getCode(),
+                        'exception'=>$exception->getMessage(),
                     ]);
                 }
             }

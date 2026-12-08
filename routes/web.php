@@ -3,7 +3,6 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PortalController;
 use App\Http\Controllers\PasswordResetController;
-use App\Http\Controllers\ExternalDataController;
 
 Route::get('/', [PortalController::class,'home'])->name('home');
 Route::middleware('guest')->group(function(){
@@ -39,11 +38,4 @@ Route::middleware(['auth'])->group(function(){
     Route::post('/applicants/{applicant}/decision',[PortalController::class,'decision']);
     Route::get('/reports/summary',[PortalController::class,'summaryReport']);
     Route::get('/reports/export',[PortalController::class,'export']);
-});
-
-Route::middleware(['auth'])->prefix('admission/dss/external-data')->name('admission.dss.external-data.')->group(function () {
-    Route::get('/', [ExternalDataController::class, 'index'])->name('index');
-    Route::put('/sources/{source}', [ExternalDataController::class, 'update'])->name('sources.update');
-    Route::post('/sources/{source}/import', [ExternalDataController::class, 'importCsv'])->middleware('throttle:10,1')->name('sources.import');
-    Route::post('/sources/{source}/sync', [ExternalDataController::class, 'synchronize'])->middleware('throttle:10,1')->name('sources.sync');
 });

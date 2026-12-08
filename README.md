@@ -22,17 +22,19 @@ From this project directory, run:
 ```sh
 composer install
 php artisan key:generate
-php artisan migrate --seed
+php artisan migrate
 php artisan serve
 ```
 
+Do not run seeders against a database containing real records. Seeders alter demo account credentials. No seeding is needed for the Railway deployment.
+
+## Railway deployment
+
+Railpack is configured to run `bash start-container.sh`. The script clears Laravel's config cache, confirms PDO MySQL and the resolved remote database target, then runs only `php artisan migrate --force`. It does not seed or reset the database. Railpack supports `RAILPACK_PHP_EXTENSIONS`; set the Railway web service variable to `pdo_mysql` so the runtime image contains the extension, in addition to the Composer platform requirement.
+
+Set `APP_ENV=production` and `APP_KEY` on the web service. Either reference the MySQL service variables into that web service (`MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, `MYSQLPASSWORD`) or provide `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, or a MySQL `DATABASE_URL`/`DB_URL`. Keep the app service pointed at the MySQL service's private host. Do not set local `127.0.0.1` DB values in Railway.
+
 Open `http://127.0.0.1:8000`. For Apache, point the virtual host/document root to this project's `public` directory. Never expose the project root as the web root.
-
-## Railway production deployment
-
-Railway's Railpack PHP provider reads `ext-pdo_mysql` from `composer.json`. The `railpack.json` start command explicitly invokes `bash start-container.sh`; the script clears build-time caches, checks the runtime PDO drivers and resolved DB target, then runs only `php artisan migrate --force` before rebuilding caches. It never seeds or resets the database. Set the web service variable `RAILPACK_PHP_EXTENSIONS=pdo_mysql` so Railpack includes the driver in the built PHP runtime.
-
-Configure either the Railway MySQL service variables `MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, and `MYSQLPASSWORD`, or the equivalent `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`. Do not put credentials in source control. Keep `APP_ENV=production` and `APP_KEY` set in Railway.
 
 The seed command creates these staff accounts (all use the requested initial password `admin`):
 

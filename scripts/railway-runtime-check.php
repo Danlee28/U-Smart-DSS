@@ -11,36 +11,41 @@ $connectionName = (string) config('database.default');
 $connection = (array) config('database.connections.'.$connectionName, []);
 $url = parse_url((string) ($connection['url'] ?? '')) ?: [];
 $pdoLoaded = extension_loaded('pdo');
-$drivers = $pdoLoaded ? PDO::getAvailableDrivers() : [];
+$pdoDrivers = $pdoLoaded ? PDO::getAvailableDrivers() : [];
 $host = $url['host'] ?? ($connection['host'] ?? null);
 $port = $url['port'] ?? ($connection['port'] ?? null);
 $database = isset($url['path']) && trim($url['path'], '/') !== ''
     ? rawurldecode(ltrim($url['path'], '/'))
     : ($connection['database'] ?? null);
+$username = $url['user'] ?? ($connection['username'] ?? null);
+$password = $url['pass'] ?? ($connection['password'] ?? null);
 
-fwrite(STDOUT, 'Runtime database diagnostic: '.json_encode([
+fwrite(STDOUT, 'Runtime DB check: '.json_encode([
     'connection' => $connectionName,
     'driver' => $connection['driver'] ?? null,
     'host' => $host,
     'port' => $port,
     'database' => $database,
     'pdo_loaded' => $pdoLoaded,
-    'pdo_drivers' => $drivers,
+    'pdo_drivers' => $pdoDrivers,
+    'username_configured' => is_string($username) && $username !== '',
+    'password_configured' => is_string($password) && $password !== '',
 ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL);
 
 $localHosts = ['127.0.0.1', 'localhost', '::1'];
-if (! $pdoLoaded || ! in_array('mysql', $drivers, true)) {
-    fwrite(STDERR, "Startup aborted: PDO MySQL driver is not loaded. Set RAILPACK_PHP_EXTENSIONS=pdo_mysql.\n");
+$validTarget = ($connection['driver'] ?? null) === 'mysql'
+    && is_string($host) && $host !== '' && ! in_array(strtolower($host), $localHosts, true)
+    && is_numeric($port) && (int) $port > 0
+    && is_string($database) && $database !== '' && strtolower($database) !== 'laravel'
+    && is_string($username) && $username !== ''
+    && is_string($password) && $password !== '';
+
+if (! $pdoLoaded || ! in_array('mysql', $pdoDrivers, true)) {
+    fwrite(STDERR, "Startup stopped: PDO MySQL is unavailable. Set Railway variable RAILPACK_PHP_EXTENSIONS=pdo_mysql.\n");
     exit(1);
 }
 
-if (($connection['driver'] ?? null) !== 'mysql'
-    || ! is_string($host)
-    || $host === ''
-    || in_array(strtolower($host), $localHosts, true)
-    || ! is_string($database)
-    || $database === ''
-    || strtolower($database) === 'laravel') {
-    fwrite(STDERR, "Startup aborted: production MySQL connection is not configured with a remote host and database.\n");
+if (! $validTarget) {
+    fwrite(STDERR, "Startup stopped: a complete remote MySQL target is required; set Railway MYSQL* or DB_* references.\n");
     exit(1);
 }

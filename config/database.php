@@ -3,18 +3,16 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
-$railwayMysqlConfigured = env('MYSQLHOST')
-    || env('MYSQL_URL')
-    || str_starts_with((string) env('DATABASE_URL'), 'mysql')
-    || str_starts_with((string) env('DB_URL'), 'mysql');
-$isProduction = env('APP_ENV', 'production') === 'production';
-$preferRailwayMysql = $isProduction && $railwayMysqlConfigured;
-$railwayMysqlHostConfigured = (bool) env('MYSQLHOST');
-// When a Railway host is present, use only its MYSQL* credentials. Avoid
-// combining that host with stale DB_URL/DB_* values from another database.
-$railwayMysqlUrl = (!$railwayMysqlHostConfigured ? env('MYSQL_URL') : null)
-    ?: (!$railwayMysqlHostConfigured && str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : null)
-    ?: (!$railwayMysqlHostConfigured && str_starts_with((string) env('DB_URL'), 'mysql') ? env('DB_URL') : null);
+$isProduction = in_array(env('APP_ENV', 'production'), ['production', 'prod'], true);
+$railwayMysqlHost = env('MYSQLHOST');
+$railwayMysqlUrl = $railwayMysqlHost ? null : (
+    env('MYSQL_URL')
+    ?: (str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : null)
+    ?: (str_starts_with((string) env('DB_URL'), 'mysql') ? env('DB_URL') : null)
+);
+$mysqlUrl = $isProduction && ($railwayMysqlHost || $railwayMysqlUrl)
+    ? $railwayMysqlUrl
+    : (env('DB_URL') ?: (str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : env('MYSQL_URL')));
 
 return [
 
@@ -30,13 +28,9 @@ return [
     |
     */
 
-    // This application is deployed on Railway with MySQL. Never allow a
-    // production DB_CONNECTION=sqlite value to make registrations appear to
-    // succeed in an ephemeral local database. Local and test environments
-    // continue to honor DB_CONNECTION.
     'default' => $isProduction
         ? 'mysql'
-        : env('DB_CONNECTION', $railwayMysqlConfigured ? 'mysql' : 'sqlite'),
+        : env('DB_CONNECTION', ($railwayMysqlHost || $mysqlUrl) ? 'mysql' : 'sqlite'),
 
     /*
     |--------------------------------------------------------------------------
@@ -65,22 +59,22 @@ return [
 
         'mysql' => [
             'driver' => 'mysql',
-            'url' => $preferRailwayMysql ? $railwayMysqlUrl : env('DB_URL', env('DATABASE_URL', env('MYSQL_URL'))),
-            'host' => $preferRailwayMysql
-                ? env('MYSQLHOST', env('DB_HOST', ''))
-                : env('DB_HOST', env('MYSQLHOST', $isProduction ? '' : '127.0.0.1')),
-            'port' => $preferRailwayMysql
-                ? env('MYSQLPORT', env('DB_PORT', '3306'))
-                : env('DB_PORT', env('MYSQLPORT', '3306')),
-            'database' => $preferRailwayMysql
-                ? env('MYSQLDATABASE', env('DB_DATABASE', ''))
-                : env('DB_DATABASE', env('MYSQLDATABASE', $isProduction ? '' : 'laravel')),
-            'username' => $preferRailwayMysql
-                ? env('MYSQLUSER', env('DB_USERNAME', ''))
-                : env('DB_USERNAME', env('MYSQLUSER', $isProduction ? '' : 'root')),
-            'password' => $preferRailwayMysql
-                ? env('MYSQLPASSWORD', env('DB_PASSWORD', ''))
-                : env('DB_PASSWORD', env('MYSQLPASSWORD', '')),
+            'url' => $mysqlUrl,
+            'host' => $isProduction && $railwayMysqlHost
+                ? $railwayMysqlHost
+                : env('DB_HOST', $isProduction ? '' : '127.0.0.1'),
+            'port' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLPORT', '')
+                : env('DB_PORT', $isProduction ? '' : '3306'),
+            'database' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLDATABASE', '')
+                : env('DB_DATABASE', $isProduction ? '' : 'laravel'),
+            'username' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLUSER', '')
+                : env('DB_USERNAME', $isProduction ? '' : 'root'),
+            'password' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLPASSWORD', '')
+                : env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),

@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Use Laravel's default middleware groups without the student email gate.
         if (env('APP_ENV', 'production') === 'production') {
             $middleware->trustProxies(
                 at: '*',
@@ -26,19 +27,26 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->report(function (QueryException $exception): bool {
-            $connection = $exception->getConnectionName() ?: (string) config('database.default');
-            $database = (array) config('database.connections.'.$connection, []);
+            $connectionName = $exception->getConnectionName() ?: (string) config('database.default');
+            $connection = (array) config('database.connections.'.$connectionName, []);
+            $url = parse_url((string) ($connection['url'] ?? '')) ?: [];
+            $databasePath = $url['path'] ?? null;
 
             Log::error('Database query failed.', [
-                'connection' => $connection,
-                'driver' => $database['driver'] ?? null,
-                'host' => $database['host'] ?? null,
-                'database' => $database['database'] ?? null,
+                'connection' => $connectionName,
+                'driver' => $connection['driver'] ?? null,
+                'host' => $url['host'] ?? ($connection['host'] ?? null),
+                'port' => $url['port'] ?? ($connection['port'] ?? null),
+                'database' => is_string($databasePath) && trim($databasePath, '/') !== ''
+                    ? rawurldecode(ltrim($databasePath, '/'))
+                    : ($connection['database'] ?? null),
                 'sql_state' => $exception->errorInfo[0] ?? null,
                 'driver_code' => $exception->errorInfo[1] ?? null,
                 'exception' => get_class($exception),
             ]);
 
-            return true;
+            // Keep Laravel's default exception serialization from logging SQL
+            // and bindings, which may contain applicant data.
+            return false;
         });
     })->create();

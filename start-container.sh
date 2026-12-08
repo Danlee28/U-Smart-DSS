@@ -1,17 +1,15 @@
 #!/bin/bash
 
-set -e
+set -eu
 
-# Railpack may build Laravel config caches before Railway runtime variables
-# are available. Clear only the config cache before checking PDO or touching DB.
+# Railpack may cache Laravel configuration during the build. Re-read Railway
+# variables before validating the DB target or running any migrations.
 php artisan config:clear
-
 php scripts/railway-runtime-check.php
 
 echo "Running database migrations..."
 php artisan migrate --force
 
-php artisan storage:link
 php artisan optimize
 
 echo "Starting Laravel server..."

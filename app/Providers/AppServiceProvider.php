@@ -22,37 +22,26 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->environment('production')) {
-            $connection = (string) config('database.default');
-            $database = (array) config('database.connections.'.$connection, []);
-            $databaseUrl = parse_url((string) ($database['url'] ?? '')) ?: [];
-            $effectiveHost = $databaseUrl['host'] ?? ($database['host'] ?? null);
-            $effectivePort = $databaseUrl['port'] ?? ($database['port'] ?? null);
-            $effectiveDatabase = isset($databaseUrl['path']) && trim($databaseUrl['path'], '/') !== ''
-                ? rawurldecode(ltrim($databaseUrl['path'], '/'))
-                : ($database['database'] ?? null);
-            Log::info('Production database configuration loaded.', [
-                'connection' => $connection,
-                'driver' => $database['driver'] ?? null,
-                'host' => $effectiveHost,
-                'port' => $effectivePort,
-                'database' => $effectiveDatabase,
-            ]);
+            $connectionName = (string) config('database.default');
+            $connection = (array) config('database.connections.'.$connectionName, []);
+            $url = parse_url((string) ($connection['url'] ?? '')) ?: [];
+            $databasePath = $url['path'] ?? null;
 
-            if (($database['driver'] ?? null) === 'mysql'
-                && (! filled($effectiveHost) || ! filled($effectiveDatabase) || ! filled($database['username'] ?? null))) {
-                Log::warning('Production MySQL configuration is incomplete.', [
-                    'connection' => $connection,
-                    'driver' => $database['driver'] ?? null,
-                    'host' => $effectiveHost,
-                    'port' => $effectivePort,
-                    'database' => $effectiveDatabase,
-                ]);
-            }
+            Log::info('Production database target loaded.', [
+                'connection' => $connectionName,
+                'driver' => $connection['driver'] ?? null,
+                'host' => $url['host'] ?? ($connection['host'] ?? null),
+                'port' => $url['port'] ?? ($connection['port'] ?? null),
+                'database' => is_string($databasePath) && trim($databasePath, '/') !== ''
+                    ? rawurldecode(ltrim($databasePath, '/'))
+                    : ($connection['database'] ?? null),
+            ]);
 
             $configuredHost = parse_url((string) config('app.url'), PHP_URL_HOST);
             if ($configuredHost && $configuredHost !== 'localhost') {
                 URL::forceRootUrl((string) config('app.url'));
             }
+
             URL::forceScheme('https');
         }
     }
