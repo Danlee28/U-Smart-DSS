@@ -28,6 +28,12 @@ php artisan serve
 
 Open `http://127.0.0.1:8000`. For Apache, point the virtual host/document root to this project's `public` directory. Never expose the project root as the web root.
 
+## Railway production deployment
+
+Railway's Railpack PHP provider reads `ext-pdo_mysql` from `composer.json`, runs Laravel migrations on startup, and optimizes the app. `start-container.sh` clears build-time caches before running `php artisan migrate --force`, then rebuilds caches with Railway's runtime variables. It does not seed the database. Leave `RAILPACK_SKIP_MIGRATIONS` unset (or `false`) to apply pending migrations; set it to `true` only when migrations are managed separately.
+
+Configure either the Railway MySQL service variables `MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, and `MYSQLPASSWORD`, or the equivalent `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD`. Do not put credentials in source control. Keep `APP_ENV=production` and `APP_KEY` set in Railway.
+
 The seed command creates these staff accounts (all use the requested initial password `admin`):
 
 - `Admission@gmail.com` — Admission module

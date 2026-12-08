@@ -136,6 +136,7 @@ class PortalController extends Controller
             Log::error('Student registration database operation failed.', [
                 'connection' => $connectionName,
                 'driver' => config('database.connections.'.$connectionName.'.driver'),
+                'host' => config('database.connections.'.$connectionName.'.host'),
                 'database' => config('database.connections.'.$connectionName.'.database'),
                 'exception' => get_class($exception),
                 'sql_state' => $exception->errorInfo[0] ?? null,
