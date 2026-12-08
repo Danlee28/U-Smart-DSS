@@ -2,14 +2,14 @@
 
 set -e
 
-# Railpack builds Laravel config caches before Railway runtime variables are
-# available. Clear them here so migrations and web requests use live variables.
+# Railpack may build Laravel config caches before Railway runtime variables
+# are available. Clear them before any database operation.
 php artisan optimize:clear
 
-if [ "$RAILPACK_SKIP_MIGRATIONS" != "true" ]; then
-    echo "Running database migrations..."
-    php artisan migrate --force
-fi
+php scripts/railway-runtime-check.php
+
+echo "Running database migrations..."
+php artisan migrate --force
 
 php artisan storage:link
 php artisan optimize

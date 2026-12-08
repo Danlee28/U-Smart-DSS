@@ -24,20 +24,25 @@ class AppServiceProvider extends ServiceProvider
         if ($this->app->environment('production')) {
             $connection = (string) config('database.default');
             $database = (array) config('database.connections.'.$connection, []);
+            $databaseUrl = parse_url((string) ($database['url'] ?? '')) ?: [];
+            $effectiveHost = $databaseUrl['host'] ?? ($database['host'] ?? null);
+            $effectiveDatabase = isset($databaseUrl['path']) && trim($databaseUrl['path'], '/') !== ''
+                ? rawurldecode(ltrim($databaseUrl['path'], '/'))
+                : ($database['database'] ?? null);
             Log::info('Production database configuration loaded.', [
                 'connection' => $connection,
                 'driver' => $database['driver'] ?? null,
-                'host' => $database['host'] ?? null,
-                'database' => $database['database'] ?? null,
+                'host' => $effectiveHost,
+                'database' => $effectiveDatabase,
             ]);
 
             if (($database['driver'] ?? null) === 'mysql'
-                && (! filled($database['host'] ?? null) || ! filled($database['database'] ?? null) || ! filled($database['username'] ?? null))) {
+                && (! filled($effectiveHost) || ! filled($effectiveDatabase) || ! filled($database['username'] ?? null))) {
                 Log::warning('Production MySQL configuration is incomplete.', [
                     'connection' => $connection,
                     'driver' => $database['driver'] ?? null,
-                    'host' => $database['host'] ?? null,
-                    'database' => $database['database'] ?? null,
+                    'host' => $effectiveHost,
+                    'database' => $effectiveDatabase,
                 ]);
             }
 
