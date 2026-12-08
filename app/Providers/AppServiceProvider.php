@@ -26,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
             $database = (array) config('database.connections.'.$connection, []);
             $databaseUrl = parse_url((string) ($database['url'] ?? '')) ?: [];
             $effectiveHost = $databaseUrl['host'] ?? ($database['host'] ?? null);
+            $effectivePort = $databaseUrl['port'] ?? ($database['port'] ?? null);
             $effectiveDatabase = isset($databaseUrl['path']) && trim($databaseUrl['path'], '/') !== ''
                 ? rawurldecode(ltrim($databaseUrl['path'], '/'))
                 : ($database['database'] ?? null);
@@ -33,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
                 'connection' => $connection,
                 'driver' => $database['driver'] ?? null,
                 'host' => $effectiveHost,
+                'port' => $effectivePort,
                 'database' => $effectiveDatabase,
             ]);
 
@@ -42,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
                     'connection' => $connection,
                     'driver' => $database['driver'] ?? null,
                     'host' => $effectiveHost,
+                    'port' => $effectivePort,
                     'database' => $effectiveDatabase,
                 ]);
             }
