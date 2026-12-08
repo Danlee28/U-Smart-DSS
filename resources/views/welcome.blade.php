@@ -18,6 +18,7 @@
 <div class="field"><label for="email">Email address</label><input id="email" type="email" name="email" value="{{old('email')}}" placeholder="Email address" required autocomplete="username"></div>
 <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" placeholder="Password" required autocomplete="current-password"></div>
 <button class="signin" type="submit">Log in</button></form>
+<p class="muted" style="text-align:center"><a href="{{ route('password.request') }}">Forgot your password?</a></p>
 <div class="divider"></div><button class="create-toggle" type="button" aria-expanded="false" aria-controls="register-panel" onclick="const p=document.getElementById('register-panel');const open=p.classList.toggle('open');this.setAttribute('aria-expanded',open);if(open)p.scrollIntoView({behavior:'smooth',block:'nearest'})">Create new student account</button>
 </div>
 <div class="card register" id="register-panel"><h2>Create your student account</h2><p>Student accounts are for applicants. Staff accounts are managed by the university.</p><form method="post" action="{{ route('register') }}">@csrf

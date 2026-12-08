@@ -3,6 +3,17 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$isProduction = in_array(env('APP_ENV', 'production'), ['production', 'prod'], true);
+$railwayMysqlHost = env('MYSQLHOST');
+$railwayMysqlUrl = $railwayMysqlHost ? null : (
+    env('MYSQL_URL')
+    ?: (str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : null)
+    ?: (str_starts_with((string) env('DB_URL'), 'mysql') ? env('DB_URL') : null)
+);
+$mysqlUrl = $isProduction && ($railwayMysqlHost || $railwayMysqlUrl)
+    ? $railwayMysqlUrl
+    : (env('DB_URL') ?: (str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : env('MYSQL_URL')));
+
 return [
 
     /*
@@ -17,7 +28,9 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => $isProduction
+        ? 'mysql'
+        : env('DB_CONNECTION', ($railwayMysqlHost || $mysqlUrl) ? 'mysql' : 'sqlite'),
 
     /*
     |--------------------------------------------------------------------------
@@ -46,12 +59,22 @@ return [
 
         'mysql' => [
             'driver' => 'mysql',
-            'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
-            'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
+            'url' => $mysqlUrl,
+            'host' => $isProduction && $railwayMysqlHost
+                ? $railwayMysqlHost
+                : env('DB_HOST', $isProduction ? '' : '127.0.0.1'),
+            'port' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLPORT', '')
+                : env('DB_PORT', $isProduction ? '' : '3306'),
+            'database' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLDATABASE', '')
+                : env('DB_DATABASE', $isProduction ? '' : 'laravel'),
+            'username' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLUSER', '')
+                : env('DB_USERNAME', $isProduction ? '' : 'root'),
+            'password' => $isProduction && $railwayMysqlHost
+                ? env('MYSQLPASSWORD', '')
+                : env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),

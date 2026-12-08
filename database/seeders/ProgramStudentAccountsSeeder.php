@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\Applicant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -32,6 +31,5 @@ class ProgramStudentAccountsSeeder extends Seeder
                 ['name' => $name, 'role' => 'program_chair', 'password' => Hash::make('admin')]
             );
 
-            Applicant::where('user_id', $user->id)->delete();
         }    }
 }

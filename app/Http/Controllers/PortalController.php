@@ -84,8 +84,11 @@ class PortalController extends Controller
     }
     public function register(Request $r) {
         $data=$r->validate(['name'=>'required|string|max:150','email'=>'required|email|max:190|unique:users','password'=>'required|string|min:8|confirmed','privacy'=>'accepted']);
-        $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
-        Applicant::create(['user_id'=>$user->id]);
+        $user=DB::transaction(function () use ($data) {
+            $user=User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'student','privacy_accepted_at'=>now()]);
+            Applicant::create(['user_id'=>$user->id]);
+            return $user;
+        });
         Auth::login($user); $r->session()->regenerate(); $this->log('Student account created');
         try {
             Mail::raw("Hi {$user->name},\n\nYour U-Smart DSS student account has been created successfully. You can now continue filling out your application step by step by logging in with this email address.\n\nIf you did not create this account, please contact the university.", function ($message) use ($user) {

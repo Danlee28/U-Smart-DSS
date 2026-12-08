@@ -22,9 +22,17 @@ From this project directory, run:
 ```sh
 composer install
 php artisan key:generate
-php artisan migrate --seed
+php artisan migrate
 php artisan serve
 ```
+
+Do not run seeders against a database containing real records. Seeders alter demo account credentials. No seeding is needed for the Railway deployment.
+
+## Railway deployment
+
+Railpack is configured to run `bash start-container.sh`. The script clears Laravel's config cache, confirms PDO MySQL and the resolved remote database target, then runs only `php artisan migrate --force`. It does not seed or reset the database. Railpack supports `RAILPACK_PHP_EXTENSIONS`; set the Railway web service variable to `pdo_mysql` so the runtime image contains the extension, in addition to the Composer platform requirement.
+
+Set `APP_ENV=production` and `APP_KEY` on the web service. Either reference the MySQL service variables into that web service (`MYSQLHOST`, `MYSQLPORT`, `MYSQLDATABASE`, `MYSQLUSER`, `MYSQLPASSWORD`) or provide `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, or a MySQL `DATABASE_URL`/`DB_URL`. Keep the app service pointed at the MySQL service's private host. Do not set local `127.0.0.1` DB values in Railway.
 
 Open `http://127.0.0.1:8000`. For Apache, point the virtual host/document root to this project's `public` directory. Never expose the project root as the web root.
 

@@ -2,11 +2,16 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PortalController;
+use App\Http\Controllers\PasswordResetController;
 
 Route::get('/', [PortalController::class,'home'])->name('home');
 Route::middleware('guest')->group(function(){
     Route::post('/login',[PortalController::class,'login'])->name('login');
     Route::post('/register',[PortalController::class,'register'])->name('register');
+    Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:6,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:6,1')->name('password.update');
 });
 Route::middleware('auth')->group(function(){
     Route::post('/logout',[PortalController::class,'logout'])->name('logout');
