@@ -3,6 +3,18 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$railwayMysqlConfigured = env('MYSQLHOST')
+    || env('MYSQL_URL')
+    || str_starts_with((string) env('DATABASE_URL'), 'mysql')
+    || str_starts_with((string) env('DB_URL'), 'mysql');
+$preferRailwayMysql = env('APP_ENV', 'production') === 'production' && $railwayMysqlConfigured;
+$railwayMysqlHostConfigured = (bool) env('MYSQLHOST');
+// When a Railway host is present, use only its MYSQL* credentials. Avoid
+// combining that host with stale DB_URL/DB_* values from another database.
+$railwayMysqlUrl = env('MYSQL_URL')
+    ?: (!$railwayMysqlHostConfigured && str_starts_with((string) env('DATABASE_URL'), 'mysql') ? env('DATABASE_URL') : null)
+    ?: (!$railwayMysqlHostConfigured && str_starts_with((string) env('DB_URL'), 'mysql') ? env('DB_URL') : null);
+
 return [
 
     /*
@@ -17,11 +29,13 @@ return [
     |
     */
 
-    // Railway's MySQL service exposes MYSQL* variables by default. Select
-    // MySQL when those are present, while keeping SQLite as the local fallback.
-    'default' => env('DB_CONNECTION', (
-        env('DB_URL') || env('DATABASE_URL') || env('MYSQL_URL') || env('MYSQLHOST')
-    ) ? 'mysql' : 'sqlite'),
+    // This application is deployed on Railway with MySQL. Never allow a
+    // production DB_CONNECTION=sqlite value to make registrations appear to
+    // succeed in an ephemeral local database. Local and test environments
+    // continue to honor DB_CONNECTION.
+    'default' => env('APP_ENV', 'production') === 'production'
+        ? 'mysql'
+        : env('DB_CONNECTION', $railwayMysqlConfigured ? 'mysql' : 'sqlite'),
 
     /*
     |--------------------------------------------------------------------------
@@ -50,12 +64,22 @@ return [
 
         'mysql' => [
             'driver' => 'mysql',
-            'url' => env('DB_URL', env('DATABASE_URL', env('MYSQL_URL'))),
-            'host' => env('DB_HOST', env('MYSQLHOST', '127.0.0.1')),
-            'port' => env('DB_PORT', env('MYSQLPORT', '3306')),
-            'database' => env('DB_DATABASE', env('MYSQLDATABASE', 'laravel')),
-            'username' => env('DB_USERNAME', env('MYSQLUSER', 'root')),
-            'password' => env('DB_PASSWORD', env('MYSQLPASSWORD', '')),
+            'url' => $preferRailwayMysql ? $railwayMysqlUrl : env('DB_URL', env('DATABASE_URL', env('MYSQL_URL'))),
+            'host' => $preferRailwayMysql
+                ? env('MYSQLHOST', '127.0.0.1')
+                : env('DB_HOST', env('MYSQLHOST', '127.0.0.1')),
+            'port' => $preferRailwayMysql
+                ? env('MYSQLPORT', '3306')
+                : env('DB_PORT', env('MYSQLPORT', '3306')),
+            'database' => $preferRailwayMysql
+                ? env('MYSQLDATABASE', $railwayMysqlHostConfigured ? '' : env('DB_DATABASE', 'laravel'))
+                : env('DB_DATABASE', env('MYSQLDATABASE', 'laravel')),
+            'username' => $preferRailwayMysql
+                ? env('MYSQLUSER', $railwayMysqlHostConfigured ? '' : env('DB_USERNAME', 'root'))
+                : env('DB_USERNAME', env('MYSQLUSER', 'root')),
+            'password' => $preferRailwayMysql
+                ? env('MYSQLPASSWORD', $railwayMysqlHostConfigured ? '' : env('DB_PASSWORD', ''))
+                : env('DB_PASSWORD', env('MYSQLPASSWORD', '')),
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
             'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),

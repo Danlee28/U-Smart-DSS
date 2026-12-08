@@ -2,11 +2,17 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PortalController;
+use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\ExternalDataController;
 
 Route::get('/', [PortalController::class,'home'])->name('home');
 Route::middleware('guest')->group(function(){
     Route::post('/login',[PortalController::class,'login'])->name('login');
     Route::post('/register',[PortalController::class,'register'])->name('register');
+    Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:6,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:6,1')->name('password.update');
 });
 Route::middleware('auth')->group(function(){
     Route::post('/logout',[PortalController::class,'logout'])->name('logout');
@@ -33,4 +39,11 @@ Route::middleware(['auth'])->group(function(){
     Route::post('/applicants/{applicant}/decision',[PortalController::class,'decision']);
     Route::get('/reports/summary',[PortalController::class,'summaryReport']);
     Route::get('/reports/export',[PortalController::class,'export']);
+});
+
+Route::middleware(['auth'])->prefix('admission/dss/external-data')->name('admission.dss.external-data.')->group(function () {
+    Route::get('/', [ExternalDataController::class, 'index'])->name('index');
+    Route::put('/sources/{source}', [ExternalDataController::class, 'update'])->name('sources.update');
+    Route::post('/sources/{source}/import', [ExternalDataController::class, 'importCsv'])->middleware('throttle:10,1')->name('sources.import');
+    Route::post('/sources/{source}/sync', [ExternalDataController::class, 'synchronize'])->middleware('throttle:10,1')->name('sources.sync');
 });

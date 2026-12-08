@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\{AdmissionEvaluation, Applicant, Program};
+use App\Models\{AdmissionEvaluation, Applicant, ExternalDataRecord, Program};
 use App\Services\AdmissionDssEvaluator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB};
+use Illuminate\Support\Facades\Schema;
 
 class AdmissionDssController extends Controller
 {
@@ -23,7 +24,10 @@ class AdmissionDssController extends Controller
             ->when($filter === 'none', fn ($q) => $q->whereHas('latestAdmissionEvaluation', fn ($e) => $e->where('status', 'No Eligible Preferred Program')))
             ->when($filter === 'published', fn ($q) => $q->whereHas('latestAdmissionEvaluation', fn ($e) => $e->whereNotNull('published_at')))
             ->latest()->paginate(20)->withQueryString();
-        return view('admission.dss.dashboard', compact('applicants', 'filter'));
+        $externalContext = Schema::hasTable('external_data_records')
+            ? ExternalDataRecord::with('source')->latest('retrieved_at')->limit(8)->get()
+            : collect();
+        return view('admission.dss.dashboard', compact('applicants', 'filter', 'externalContext'));
     }
 
     public function programs()

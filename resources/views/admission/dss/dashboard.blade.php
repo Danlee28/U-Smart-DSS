@@ -2,6 +2,14 @@
 @section('title','Applicant evaluations')
 @section('content')
 <div class="page-heading"><div class="page-heading-start"><a class="button back-link" href="/dashboard">Back</a><h1>Applicant evaluations</h1></div><a class="button" href="/admission/dss/programs">Manage program standards</a></div>
+<section class="card"><h2>External context</h2><p class="muted">Official aggregate observations help staff interpret trends. They do not affect eligibility or recommendations. Each observation includes its source and publication date.</p>
+    @forelse($externalContext as $observation)
+        <div class="result-row"><strong>{{ $observation->metric }}:</strong> {{ $observation->value }} {{ $observation->unit }} — {{ $observation->geography }}, {{ $observation->period }}.<br><span class="muted">{{ $observation->source_attribution }} · published {{ $observation->published_at?->format('Y-m-d') ?? 'date not supplied' }} · retrieved {{ $observation->retrieved_at?->format('Y-m-d') }}</span> · <a href="{{ $observation->source_record_url }}" rel="noopener noreferrer" target="_blank">View source</a></div>
+    @empty
+        <p class="muted">No public aggregate datasets have been imported. Current evaluation is based only on verified applicant results and configured university program standards.</p>
+    @endforelse
+    <a class="button secondary" href="{{ route('admission.dss.external-data.index') }}">Manage external data</a>
+</section>
 <section class="card">
     <form class="toolbar" method="get" action="/admission/dss">
         <input name="q" value="{{ request('q') }}" placeholder="Search by applicant name or email" aria-label="Search applicants">

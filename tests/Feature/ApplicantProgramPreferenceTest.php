@@ -54,4 +54,27 @@ class ApplicantProgramPreferenceTest extends TestCase
         $response->assertSessionHasErrors('program_choice_2');
         $this->assertSame(0, $applicant->programPreferences()->count());
     }
+
+    public function test_name_based_choice_without_an_active_program_record_is_not_silently_reported_as_saved(): void
+    {
+        $user = User::create(['name' => 'Applicant', 'email' => 'legacy-choice@example.test', 'password' => 'password', 'role' => 'student']);
+        $applicant = Applicant::create(['user_id' => $user->id]);
+
+        $response = $this->actingAs($user)->from('/dashboard')->post('/admission-form', [
+            'address_region' => 'Region II',
+            'address_city_municipality' => 'Tuguegarao City',
+            'address_barangay' => 'Centro',
+            'address_country' => 'Philippines',
+            'birth_date' => '2005-01-01',
+            'gender' => 'Prefer not to say',
+            'program' => 'Bachelor of Science in Agriculture',
+            'family_background' => 'Independent',
+            'education_history' => 'Secondary education',
+        ]);
+
+        $response->assertRedirect('/dashboard');
+        $response->assertSessionHasErrors('program');
+        $this->assertNull($applicant->fresh()->program);
+        $this->assertSame(0, $applicant->programPreferences()->count());
+    }
 }
