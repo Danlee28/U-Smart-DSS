@@ -1,3 +1,4 @@
+
 <?php
 
 use Illuminate\Foundation\Application;
@@ -27,8 +28,14 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->report(function (QueryException $exception): bool {
-            $connectionName = $exception->getConnectionName() ?: (string) config('database.default');
-            $connection = (array) config('database.connections.'.$connectionName, []);
+            $connectionName = $exception->getConnectionName()
+                ?: (string) config('database.default');
+
+            $connection = (array) config(
+                'database.connections.'.$connectionName,
+                []
+            );
+
             $url = parse_url((string) ($connection['url'] ?? '')) ?: [];
             $databasePath = $url['path'] ?? null;
 
@@ -37,16 +44,17 @@ return Application::configure(basePath: dirname(__DIR__))
                 'driver' => $connection['driver'] ?? null,
                 'host' => $url['host'] ?? ($connection['host'] ?? null),
                 'port' => $url['port'] ?? ($connection['port'] ?? null),
-                'database' => is_string($databasePath) && trim($databasePath, '/') !== ''
+                'database' => is_string($databasePath)
+                    && trim($databasePath, '/') !== ''
                     ? rawurldecode(ltrim($databasePath, '/'))
                     : ($connection['database'] ?? null),
                 'sql_state' => $exception->errorInfo[0] ?? null,
                 'driver_code' => $exception->errorInfo[1] ?? null,
+                'error_message' => $exception->getMessage(),
                 'exception' => get_class($exception),
             ]);
 
-            // Keep Laravel's default exception serialization from logging SQL
-            // and bindings, which may contain applicant data.
+            // Prevent Laravel's default report from logging SQL bindings.
             return false;
         });
     })->create();
